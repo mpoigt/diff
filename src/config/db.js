@@ -16,6 +16,7 @@ const { logger } = require('../utils/logger');
 
 const common = {
   dialect: 'postgres',
+  dialectModule: require('pg'),
   // SQL в консоль только в разработке: в production запросы могут содержать данные пользователей
   logging: config.isProduction ? false : (sql) => logger.debug(sql),
   define: {
