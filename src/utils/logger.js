@@ -18,7 +18,9 @@ const fs = require('fs');
 const winston = require('winston');
 require('winston-daily-rotate-file');
 
-const LOG_DIR = path.join(__dirname, '..', '..', 'logs');
+const LOG_DIR = process.env.VERCEL
+  ? path.join(require('os').tmpdir(), 'logs')
+  : path.join(__dirname, '..', '..', 'logs');
 if (!fs.existsSync(LOG_DIR)) fs.mkdirSync(LOG_DIR, { recursive: true });
 
 const isProduction = process.env.NODE_ENV === 'production';
