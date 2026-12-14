@@ -10,6 +10,9 @@ import './styles.css';
 const History = lazy(() => import('./pages/History'));
 const Details = lazy(() => import('./pages/Details'));
 const Editor = lazy(() => import('./pages/Editor'));
+const Projects = lazy(() => import('./pages/Projects'));
+const ProjectDetails = lazy(() => import('./pages/ProjectDetails'));
+const ComparisonPresets = lazy(() => import('./pages/ComparisonPresets'));
 
 void watchClientErrors().catch(() => console.warn('Client telemetry could not be initialized.'));
 
@@ -106,6 +109,8 @@ function App() {
         <NavLink to="/" end>Главная</NavLink>
         <NavLink to="/diffs" end>История</NavLink>
         <NavLink to="/diffs/new">Новое сравнение</NavLink>
+        {session && <NavLink to="/projects">Проекты</NavLink>}
+        {session && <NavLink to="/comparison-presets">Профили</NavLink>}
       </nav>
       {session ? <div className="account">
         <span className="account-email">{session.user.email}</span>
@@ -121,6 +126,9 @@ function App() {
           <Route path="/diffs/new" element={<Editor session={session} />} />
           <Route path="/diffs/:id" element={<Details session={session} />} />
           <Route path="/diffs/:id/edit" element={<Editor session={session} />} />
+          <Route path="/projects" element={<Projects session={session} />} />
+          <Route path="/projects/:id" element={<ProjectDetails session={session} />} />
+          <Route path="/comparison-presets" element={<ComparisonPresets session={session} />} />
           <Route path="*" element={<section className="empty-state"><Icon name="file" size={28} /><h1>Страница не найдена</h1><Link className="button" to="/diffs">К истории</Link></section>} />
         </Routes>
       </Suspense>

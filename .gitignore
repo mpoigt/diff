@@ -8,3 +8,14 @@ logs/
 client/dist/
 client/.env.local
 client/.env.*.local
+
+*.docx
+*.pdf 
+~$*
+~WRL*.tmp
+_$*
+# документы по учёбе
+/*.docx
+/*.pdf
+/docs/*.docx
+/docs/*.pdf

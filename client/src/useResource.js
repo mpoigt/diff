@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { request } from './api';
 
-export function useResource(path) {
+export function useResource(path, token) {
   const [result, setResult] = useState(null);
 
   useEffect(() => {
     if (!path) return;
     const controller = new AbortController();
-    request(path, { signal: controller.signal })
+    request(path, { token, signal: controller.signal })
       .then((data) => {
         if (!controller.signal.aborted) setResult({ path, data });
       })
@@ -15,7 +15,7 @@ export function useResource(path) {
         if (!controller.signal.aborted) setResult({ path, error: error.message });
       });
     return () => controller.abort();
-  }, [path]);
+  }, [path, token]);
 
   return result?.path === path ? result : null;
 }

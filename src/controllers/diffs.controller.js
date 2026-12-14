@@ -24,7 +24,14 @@
 const { Op, fn, col, cast, literal } = require('sequelize');
 const ApiError = require('../middleware/ApiError');
 const { Diff } = require('../models/diff.model');
-const { computeDiff, computeStoredDiff, toUnifiedText } = require('../utils/diffEngine');
+const { Project } = require('../models/project.model');
+const { ComparisonPreset } = require('../models/comparisonPreset.model');
+const {
+  computeDiff,
+  computeStoredDiff,
+  DEFAULT_COMPARISON_OPTIONS,
+  toUnifiedText,
+} = require('../utils/diffEngine');
 const { uniqueSlug } = require('../utils/slug');
 const { logger } = require('../utils/logger');
 
@@ -40,6 +47,13 @@ const { logger } = require('../utils/logger');
 // Выражение-константа: similarity лежит внутри JSONB-поля stats,
 // для сортировки его нужно привести к числу
 const SIMILARITY_EXPR = `("stats"->>'similarity')::int`;
+
+async function findOwnedReference(Model, id, ownerId, resourceName) {
+  if (!id) return null;
+  const resource = await Model.findOne({ where: { id, ownerId } });
+  if (!resource) throw ApiError.notFound(`${resourceName} not found`);
+  return resource;
+}
 
 const SORT_OPTIONS = {
   createdAt: [['createdAt', 'ASC']],
@@ -217,7 +231,11 @@ async function getPatch(req, res, next) {
     res.type('text/plain; charset=utf-8');
     res.set('Content-Disposition', 'inline; filename="diff.patch"');
     const { fileA, fileB } = diff.toApiJSON({ includeChanges: false });
-    const { changes } = computeDiff(fileA.content, fileB.content, { ignoreTrailingWhitespace: false });
+    const { changes } = computeDiff(
+      fileA.content,
+      fileB.content,
+      diff.comparisonOptions || { ...DEFAULT_COMPARISON_OPTIONS, ignoreTrailingWhitespace: false },
+    );
     return res.status(200).send(toUnifiedText({ fileA, fileB, changes }));
   } catch (error) {
     return next(error);
@@ -229,8 +247,11 @@ async function getPatch(req, res, next) {
 // ─────────────────────────────────────────────────────────────────────────────
 async function create(req, res, next) {
   try {
-    const { title, slug, fileA, fileB } = req.body;
-    const { changes, stats } = computeStoredDiff(fileA.content, fileB.content);
+    const { title, slug, fileA, fileB, projectId, presetId } = req.body;
+    const project = await findOwnedReference(Project, projectId, req.user.id, 'Project');
+    const preset = await findOwnedReference(ComparisonPreset, presetId, req.user.id, 'Comparison preset');
+    const comparisonOptions = preset?.options || DEFAULT_COMPARISON_OPTIONS;
+    const { changes, stats } = computeStoredDiff(fileA.content, fileB.content, comparisonOptions);
 
     // slug либо прислан клиентом (уже проверен по формату), либо строится
     // из заголовка; в обоих случаях проверяется на занятость
@@ -243,6 +264,9 @@ async function create(req, res, next) {
       title,
       author: req.user.email,   // автор = текущий пользователь, а не то, что он прислал
       ownerId: req.user.id,
+      projectId: project?.id || null,
+      presetId: preset?.id || null,
+      comparisonOptions,
       fileAName: fileA.name,
       fileAContent: fileA.content,
       fileBName: fileB.name,
@@ -268,7 +292,15 @@ async function replace(req, res, next) {
     // Запись уже загружена и проверена на владение в ownerOrRole
     const diff = req.resource;
     const { title, slug, fileA, fileB } = req.body;
-    const { changes, stats } = computeStoredDiff(fileA.content, fileB.content);
+    const isOwner = diff.ownerId === req.user.id;
+    const projectId = isOwner ? (req.body.projectId || null) : diff.projectId;
+    const presetId = isOwner ? (req.body.presetId || null) : diff.presetId;
+    const project = isOwner ? await findOwnedReference(Project, projectId, req.user.id, 'Project') : null;
+    const preset = isOwner ? await findOwnedReference(ComparisonPreset, presetId, req.user.id, 'Comparison preset') : null;
+    const comparisonOptions = isOwner
+      ? (preset?.options || DEFAULT_COMPARISON_OPTIONS)
+      : (diff.comparisonOptions || DEFAULT_COMPARISON_OPTIONS);
+    const { changes, stats } = computeStoredDiff(fileA.content, fileB.content, comparisonOptions);
 
     // PUT — полная замена: если slug не прислан, пересобираем его из нового
     // заголовка. Себя самого в конфликтах не учитываем (excludeId)
@@ -281,6 +313,9 @@ async function replace(req, res, next) {
       fileAContent: fileA.content,
       fileBName: fileB.name,
       fileBContent: fileB.content,
+      projectId: project?.id || projectId,
+      presetId: preset?.id || presetId,
+      comparisonOptions,
       stats,
       changes,
       // author и ownerId сознательно НЕ меняем: владелец ресурса
@@ -300,6 +335,7 @@ async function patch(req, res, next) {
   try {
     const diff = req.resource;
     const { title, slug, fileA, fileB } = req.body;
+    const isOwner = diff.ownerId === req.user.id;
 
     const updates = {};
     if (title !== undefined) updates.title = title;
@@ -315,11 +351,25 @@ async function patch(req, res, next) {
       updates.fileBContent = fileB.content;
     }
 
+    if (req.body.projectId !== undefined || req.body.presetId !== undefined) {
+      if (!isOwner) throw ApiError.forbidden('Only the owner can change project or preset assignment');
+      if (req.body.projectId !== undefined) {
+        const project = await findOwnedReference(Project, req.body.projectId, req.user.id, 'Project');
+        updates.projectId = project?.id || null;
+      }
+      if (req.body.presetId !== undefined) {
+        const preset = await findOwnedReference(ComparisonPreset, req.body.presetId, req.user.id, 'Comparison preset');
+        updates.presetId = preset?.id || null;
+        if (preset) updates.comparisonOptions = preset.options;
+      }
+    }
+
     // Пересчёт diff нужен только если менялось содержимое файлов
-    if (fileA !== undefined || fileB !== undefined) {
+    if (fileA !== undefined || fileB !== undefined || updates.comparisonOptions !== undefined) {
       const contentA = updates.fileAContent !== undefined ? updates.fileAContent : diff.fileAContent;
       const contentB = updates.fileBContent !== undefined ? updates.fileBContent : diff.fileBContent;
-      const { changes, stats } = computeStoredDiff(contentA, contentB);
+      const comparisonOptions = updates.comparisonOptions || diff.comparisonOptions || DEFAULT_COMPARISON_OPTIONS;
+      const { changes, stats } = computeStoredDiff(contentA, contentB, comparisonOptions);
       updates.changes = changes;
       updates.stats = stats;
     }

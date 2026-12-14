@@ -11,13 +11,17 @@ const { User, initUser, ROLES, ROLE_LEVEL } = require('./user.model');
 const { Diff, initDiff, MAX_TITLE, MAX_CONTENT } = require('./diff.model');
 const { Session, initSession } = require('./session.model');
 const { AuditLog, initAuditLog } = require('./auditLog.model');
-const { computeStoredDiff, DIFF_ALGORITHM_VERSION } = require('../utils/diffEngine');
+const { Project, initProject } = require('./project.model');
+const { ComparisonPreset, initComparisonPreset } = require('./comparisonPreset.model');
+const { computeStoredDiff, DIFF_ALGORITHM_VERSION, DEFAULT_COMPARISON_OPTIONS } = require('../utils/diffEngine');
 const { slugify } = require('../utils/slug');
 const { hashPassword } = require('../utils/password');
 const { logger } = require('../utils/logger');
 const config = require('../config/env');
 
 initUser(sequelize);
+initProject(sequelize);
+initComparisonPreset(sequelize);
 initDiff(sequelize);
 initSession(sequelize);
 initAuditLog(sequelize);
@@ -27,6 +31,16 @@ initAuditLog(sequelize);
 // но сами сравнения остаются — это история, её нельзя терять.
 User.hasMany(Diff, { foreignKey: 'ownerId', as: 'diffs', onDelete: 'SET NULL' });
 Diff.belongsTo(User, { foreignKey: 'ownerId', as: 'owner' });
+
+User.hasMany(Project, { foreignKey: 'ownerId', as: 'projects', onDelete: 'CASCADE' });
+Project.belongsTo(User, { foreignKey: 'ownerId', as: 'owner' });
+Project.hasMany(Diff, { foreignKey: 'projectId', as: 'diffs', onDelete: 'SET NULL' });
+Diff.belongsTo(Project, { foreignKey: 'projectId', as: 'project' });
+
+User.hasMany(ComparisonPreset, { foreignKey: 'ownerId', as: 'comparisonPresets', onDelete: 'CASCADE' });
+ComparisonPreset.belongsTo(User, { foreignKey: 'ownerId', as: 'owner' });
+ComparisonPreset.hasMany(Diff, { foreignKey: 'presetId', as: 'comparisons', onDelete: 'SET NULL' });
+Diff.belongsTo(ComparisonPreset, { foreignKey: 'presetId', as: 'preset' });
 
 // Сессии живут только вместе с пользователем.
 User.hasMany(Session, { foreignKey: 'userId', as: 'sessions', onDelete: 'CASCADE' });
@@ -94,12 +108,16 @@ async function seedDiffs() {
   ];
 
   for (const sample of samples) {
-    const { changes, stats } = computeStoredDiff(sample.fileAContent, sample.fileBContent);
+    const { changes, stats, comparisonOptions } = computeStoredDiff(
+      sample.fileAContent,
+      sample.fileBContent,
+      DEFAULT_COMPARISON_OPTIONS,
+    );
     // slug у демо-записей строится из заголовка — тем же способом,
     // что и в контроллере при создании через API
     // eslint-disable-next-line no-await-in-loop
     await Diff.create({
-      ...sample, slug: slugify(sample.title), changes, stats,
+      ...sample, slug: slugify(sample.title), changes, stats, comparisonOptions,
     });
   }
   logger.info('Добавлены демонстрационные сравнения');
@@ -108,13 +126,12 @@ async function seedDiffs() {
 /** Пересчитывает старые результаты, сохраняя содержимое файлов и дату записи. */
 async function refreshStoredDiffs() {
   const stale = literal(`"stats"->>'algorithmVersion' IS DISTINCT FROM '${DIFF_ALGORITHM_VERSION}'`);
-  const hasTrailingWhitespace = /[ \t]+(?:\r?\n|$)/;
   let lastId;
   let updated = 0;
 
   for (;;) {
     const rows = await Diff.findAll({
-      attributes: ['id', 'fileAContent', 'fileBContent', 'stats'],
+      attributes: ['id', 'fileAContent', 'fileBContent', 'comparisonOptions'],
       where: { ...(lastId ? { id: { [Op.gt]: lastId } } : {}), [Op.and]: [stale] },
       order: [['id', 'ASC']],
       limit: 50,
@@ -122,10 +139,8 @@ async function refreshStoredDiffs() {
     });
     if (rows.length === 0) break;
 
-    for (const { id, fileAContent, fileBContent, stats } of rows) {
-      const derived = hasTrailingWhitespace.test(fileAContent) || hasTrailingWhitespace.test(fileBContent)
-        ? computeStoredDiff(fileAContent, fileBContent)
-        : { stats: { ...stats, algorithmVersion: DIFF_ALGORITHM_VERSION } };
+    for (const { id, fileAContent, fileBContent, comparisonOptions } of rows) {
+      const derived = computeStoredDiff(fileAContent, fileBContent, comparisonOptions || DEFAULT_COMPARISON_OPTIONS);
       const [count] = await Diff.update(derived, {
         where: { id, fileAContent, fileBContent, [Op.and]: [stale] },
         silent: true,
@@ -158,6 +173,8 @@ module.exports = {
   sequelize,
   User,
   Diff,
+  Project,
+  ComparisonPreset,
   Session,
   AuditLog,
   ROLES,

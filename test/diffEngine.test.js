@@ -29,3 +29,26 @@ test('the exact comparison can still export changes consisting only of whitespac
   const patch = toUnifiedText({ fileA: { name: 'before' }, fileB: { name: 'after' }, changes });
   assert.equal(patch, '--- before\n+++ after\n-data\n+data\t');
 });
+
+test('comparison presets can ignore case without changing the displayed source text', () => {
+  const { changes, stats } = computeDiff('Hello', 'hello', { ignoreCase: true });
+  assert.deepEqual(changes, [{ type: 'equal', oldLine: 1, newLine: 1, content: 'Hello' }]);
+  assert.equal(stats.identical, true);
+});
+
+test('comparison presets can ignore internal whitespace', () => {
+  const { changes, stats } = computeDiff('a b\tc', 'abc', { ignoreWhitespace: true });
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].type, 'equal');
+  assert.equal(changes[0].content, 'a b\tc');
+  assert.equal(stats.identical, true);
+});
+
+test('comparison presets can ignore blank lines while preserving source line numbers', () => {
+  const { changes, stats } = computeDiff('first\n\nlast', 'first\nlast', { ignoreEmptyLines: true });
+  assert.deepEqual(changes.map((line) => [line.type, line.oldLine, line.newLine]), [
+    ['equal', 1, 1],
+    ['equal', 3, 2],
+  ]);
+  assert.equal(stats.identical, true);
+});

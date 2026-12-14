@@ -78,7 +78,14 @@ REST API сервиса сравнения файлов (diff-инструмен
 | `stats` | JSONB, NOT NULL | `{added, removed, unchanged, linesOld, linesNew, identical, similarity}` |
 | `changes` | JSONB, NOT NULL | массив `{type, oldLine, newLine, content}` |
 | `ownerId` | UUID, FK → users.id, NULL | владелец; при удалении пользователя становится NULL |
+| `projectId` | UUID, FK → projects.id, NULL | проект, к которому отнесено сравнение |
+| `presetId` | UUID, FK → comparison_presets.id, NULL | применённый пресет (при удалении пресета связь обнуляется) |
+| `comparisonOptions` | JSONB | снимок параметров сравнения, использованный при расчёте |
 | `createdAt`, `updatedAt` | TIMESTAMP | |
+
+Таблицы `projects` и `comparison_presets` содержат принадлежащие пользователю
+проекты и сохранённые наборы опций сравнения. Полный состав опций приведён
+в разделе 4.1.
 
 ### sessions — активные refresh-токены (меры №5, №20)
 
@@ -360,7 +367,9 @@ GET /api/diffs/slug/readme-pravki-pered-relizom
 }
 ```
 
-Разрешены **только** эти четыре поля, причём `slug` необязателен.
+Разрешены поля `title`, `slug`, `fileA`, `fileB`, `projectId`, `presetId`;
+`slug`, `projectId` и `presetId` необязательны. Идентификаторы проекта и пресета
+можно указывать только для ресурсов текущего пользователя; `null` снимает связь.
 `author` и `ownerId` сервер берёт из токена; `id`, `stats`, `changes`,
 `createdAt` вычисляет сам. HTML-теги вырезаются из `title` и имён файлов,
 но **не** из `content` — это данные сравниваемых файлов.
@@ -385,8 +394,9 @@ GET /api/diffs/slug/readme-pravki-pered-relizom
 
 ### PATCH /api/diffs/:id — частичное обновление
 
-Любое подмножество `title`, `slug`, `fileA`, `fileB`, но **минимум одно поле**
-(иначе 400). Пересчёт diff выполняется только если менялось содержимое файлов.
+Любое подмножество `title`, `slug`, `fileA`, `fileB`, `projectId`, `presetId`,
+но **минимум одно поле** (иначе 400). Связи может менять только владелец.
+Пересчёт diff выполняется при изменении файлов или применённого пресета.
 `slug` меняется **только при явной передаче**: правка заголовка не ломает
 существующую ссылку на запись.
 
@@ -394,6 +404,43 @@ GET /api/diffs/slug/readme-pravki-pered-relizom
 
 **204 No Content**; **403** для `user` и `moderator`; **404** — нет записи.
 Каждое удаление попадает в audit log как `DIFF_DELETED`.
+
+---
+
+### 4.1 Проекты сравнений
+
+Проект группирует принадлежащие пользователю сравнения. Все маршруты требуют
+Bearer-токен; проект другого пользователя возвращает 404. При удалении проекта
+сравнения сохраняются и отвязываются от него.
+
+| Метод | Путь | Назначение |
+|---|---|---|
+| GET | `/api/projects?search=&limit=&offset=` | список своих проектов |
+| POST | `/api/projects` | создать проект: `name`, `description` |
+| GET | `/api/projects/:id` | проект и число сравнений |
+| PATCH | `/api/projects/:id` | изменить `name` и/или `description` |
+| DELETE | `/api/projects/:id` | удалить проект, оставив сравнения |
+| GET | `/api/projects/:id/diffs?search=&sort=&limit=&offset=` | сравнения проекта |
+
+### 4.2 Пресеты сравнения
+
+Пресет хранит параметры алгоритма и может применяться при создании или
+обновлении сравнения. Каждая запись сравнения сохраняет снимок опций, поэтому
+удаление пресета не меняет уже рассчитанный результат.
+
+| Метод | Путь | Назначение |
+|---|---|---|
+| GET | `/api/comparison-presets?limit=&offset=` | список своих пресетов |
+| POST | `/api/comparison-presets` | создать пресет |
+| GET | `/api/comparison-presets/:id` | получить пресет |
+| PUT | `/api/comparison-presets/:id` | полностью заменить пресет |
+| PATCH | `/api/comparison-presets/:id` | частично обновить пресет |
+| DELETE | `/api/comparison-presets/:id` | удалить пресет |
+
+Поля пресета: `name`, необязательное `description`, объект `options` с
+булевыми флагами `ignoreTrailingWhitespace`, `ignoreCase`, `ignoreWhitespace`,
+`ignoreEmptyLines` и целым `contextLines` от 0 до 20. Неизвестные опции
+отклоняются валидатором.
 
 ---
 

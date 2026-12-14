@@ -4,7 +4,7 @@ import { canEdit, diffPath, request } from '../api';
 import { BackLink, Icon, VersionTag } from '../ui';
 import { useResource } from '../useResource';
 
-function Form({ diff, session }) {
+function Form({ diff, session, projects = [], presets = [], initialProjectId = '' }) {
   const [status, setStatus] = useState({});
   const navigate = useNavigate();
 
@@ -13,6 +13,8 @@ function Form({ diff, session }) {
     const fields = Object.fromEntries(new FormData(event.currentTarget));
     const body = {
       title: fields.title,
+      projectId: fields.projectId || null,
+      presetId: fields.presetId || null,
       fileA: { name: fields.fileAName, content: fields.fileAContent },
       fileB: { name: fields.fileBName, content: fields.fileBContent },
     };
@@ -32,6 +34,10 @@ function Form({ diff, session }) {
     <div className="page-heading"><h1>{diff ? 'Редактирование сравнения' : 'Новое сравнение'}</h1></div>
     <form className="editor-form" onSubmit={save}>
       <label className="title-field">Название сравнения<input name="title" maxLength={120} required defaultValue={diff?.title} placeholder="Например, обновление конфигурации" /></label>
+      <div className="assignment-fields">
+        <label>Проект<select name="projectId" defaultValue={diff?.projectId || initialProjectId}><option value="">Без проекта</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
+        <label>Профиль сравнения<select name="presetId" defaultValue={diff?.presetId || ''}><option value="">Стандартные параметры</option>{presets.map((preset) => <option key={preset.id} value={preset.id}>{preset.name}</option>)}</select></label>
+      </div>
       <div className="file-editors">
         {['A', 'B'].map((suffix) => <fieldset className="editor-panel" key={suffix}>
           <legend className="sr-only">{suffix === 'A' ? 'Исходная версия' : 'Новая версия'}</legend>
@@ -59,6 +65,8 @@ export default function Editor({ session }) {
   const { id } = useParams();
   const location = useLocation();
   const result = useResource(id && session ? diffPath(id) : null);
+  const projectResource = useResource(session ? '/api/projects?limit=100&offset=0' : null, session?.accessToken);
+  const presetResource = useResource(session ? '/api/comparison-presets?limit=100&offset=0' : null, session?.accessToken);
   if (!session) return <>
     <BackLink />
     <section className="empty-state gate">
@@ -71,5 +79,7 @@ export default function Editor({ session }) {
   if (id && !result) return <p className="notice" role="status">Загрузка сравнения…</p>;
   if (result?.error) return <p className="notice error" role="alert">{result.error}</p>;
   if (result?.data && !canEdit(session, result.data)) return <p className="notice error" role="alert">У вас нет прав на редактирование записи.</p>;
-  return <Form key={id || 'new'} diff={result?.data} session={session} />;
+  return <Form key={id || 'new'} diff={result?.data} session={session}
+    projects={projectResource?.data?.items || []} presets={presetResource?.data?.items || []}
+    initialProjectId={location.state?.projectId || ''} />;
 }

@@ -1,6 +1,14 @@
 'use strict';
 
-const DIFF_ALGORITHM_VERSION = 2;
+const DIFF_ALGORITHM_VERSION = 3;
+
+const DEFAULT_COMPARISON_OPTIONS = Object.freeze({
+  ignoreTrailingWhitespace: true,
+  ignoreCase: false,
+  ignoreWhitespace: false,
+  ignoreEmptyLines: false,
+  contextLines: 3,
+});
 
 function splitLines(text) {
   if (text === '') return [];
@@ -27,12 +35,24 @@ function buildLcsMatrix(a, b) {
  * @param {{ignoreTrailingWhitespace?: boolean}} options
  * @returns {{changes: Array, stats: Object}}
  */
-function computeDiff(oldText, newText, { ignoreTrailingWhitespace = true } = {}) {
-  const a = splitLines(oldText);
-  const b = splitLines(newText);
-  const stripTrailingWhitespace = (line) => line.replace(/[ \t]+$/, '');
-  const left = ignoreTrailingWhitespace ? a.map(stripTrailingWhitespace) : a;
-  const right = ignoreTrailingWhitespace ? b.map(stripTrailingWhitespace) : b;
+function computeDiff(oldText, newText, options = {}) {
+  const settings = { ...DEFAULT_COMPARISON_OPTIONS, ...options };
+  const sourceA = splitLines(oldText);
+  const sourceB = splitLines(newText);
+  const normalize = (line) => {
+    let value = line;
+    if (settings.ignoreTrailingWhitespace) value = value.replace(/[ \t]+$/, '');
+    if (settings.ignoreWhitespace) value = value.replace(/\s+/g, '');
+    if (settings.ignoreCase) value = value.toLocaleLowerCase('ru-RU');
+    return value;
+  };
+  const rows = (lines) => lines
+    .map((content, index) => ({ content, line: index + 1, key: normalize(content) }))
+    .filter((row) => !settings.ignoreEmptyLines || row.content.trim() !== '');
+  const a = rows(sourceA);
+  const b = rows(sourceB);
+  const left = a.map((row) => row.key);
+  const right = b.map((row) => row.key);
   const lcs = buildLcsMatrix(left, right);
 
   const changes = [];
@@ -41,25 +61,25 @@ function computeDiff(oldText, newText, { ignoreTrailingWhitespace = true } = {})
 
   while (i < a.length && j < b.length) {
     if (left[i] === right[j]) {
-      changes.push({ type: 'equal', oldLine: i + 1, newLine: j + 1, content: a[i] });
+      changes.push({ type: 'equal', oldLine: a[i].line, newLine: b[j].line, content: a[i].content });
       i += 1;
       j += 1;
     } else if (lcs[i + 1][j] >= lcs[i][j + 1]) {
-      changes.push({ type: 'removed', oldLine: i + 1, newLine: null, content: a[i] });
+      changes.push({ type: 'removed', oldLine: a[i].line, newLine: null, content: a[i].content });
       i += 1;
     } else {
-      changes.push({ type: 'added', oldLine: null, newLine: j + 1, content: b[j] });
+      changes.push({ type: 'added', oldLine: null, newLine: b[j].line, content: b[j].content });
       j += 1;
     }
   }
 
   while (i < a.length) {
-    changes.push({ type: 'removed', oldLine: i + 1, newLine: null, content: a[i] });
+    changes.push({ type: 'removed', oldLine: a[i].line, newLine: null, content: a[i].content });
     i += 1;
   }
 
   while (j < b.length) {
-    changes.push({ type: 'added', oldLine: null, newLine: j + 1, content: b[j] });
+    changes.push({ type: 'added', oldLine: null, newLine: b[j].line, content: b[j].content });
     j += 1;
   }
 
@@ -78,9 +98,14 @@ function computeDiff(oldText, newText, { ignoreTrailingWhitespace = true } = {})
   return { changes, stats };
 }
 
-function computeStoredDiff(oldText, newText) {
-  const { changes, stats } = computeDiff(oldText, newText);
-  return { changes, stats: { ...stats, algorithmVersion: DIFF_ALGORITHM_VERSION } };
+function computeStoredDiff(oldText, newText, options = {}) {
+  const comparisonOptions = { ...DEFAULT_COMPARISON_OPTIONS, ...options };
+  const { changes, stats } = computeDiff(oldText, newText, comparisonOptions);
+  return {
+    changes,
+    stats: { ...stats, algorithmVersion: DIFF_ALGORITHM_VERSION },
+    comparisonOptions,
+  };
 }
 
 /**
@@ -101,4 +126,11 @@ function toUnifiedText(diff) {
   return header.concat(body).join('\n');
 }
 
-module.exports = { computeDiff, computeStoredDiff, DIFF_ALGORITHM_VERSION, toUnifiedText, splitLines };
+module.exports = {
+  computeDiff,
+  computeStoredDiff,
+  DIFF_ALGORITHM_VERSION,
+  DEFAULT_COMPARISON_OPTIONS,
+  toUnifiedText,
+  splitLines,
+};

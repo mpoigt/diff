@@ -6,6 +6,8 @@ const { Joi, pagination } = require('./common');
 const { MAX_TITLE, MAX_CONTENT } = require('../models/diff.model');
 const { SLUG_PATTERN, MAX_SLUG } = require('../utils/slug');
 
+const relatedId = Joi.string().uuid({ version: 'uuidv4' }).allow(null);
+
 /**
  * Уникальное поле сущности (требование КР №1).
  * Клиент может задать slug сам, но формат жёстко ограничен: строчные
@@ -41,6 +43,8 @@ const fileSchema = Joi.object({
 // Разрешены ровно четыре поля. id, ownerId, author, stats, changes, createdAt
 // клиент задать не может — они вычисляются сервером (мера №9).
 const createDiff = Joi.object({
+  projectId: relatedId,
+  presetId: relatedId,
   title: Joi.string().trim().min(1).max(MAX_TITLE).required()
     .messages({
       'string.empty': 'Поле "title" не может быть пустым',
@@ -58,6 +62,8 @@ const replaceDiff = createDiff;
 
 // PATCH — частичное обновление, но минимум одно поле должно быть передано.
 const patchDiff = Joi.object({
+  projectId: relatedId,
+  presetId: relatedId,
   title: Joi.string().trim().min(1).max(MAX_TITLE),
   slug,
   fileA: fileSchema,

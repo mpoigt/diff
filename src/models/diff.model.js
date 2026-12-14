@@ -30,6 +30,9 @@ class Diff extends Model {
       title: this.title,
       author: this.author,
       ownerId: this.ownerId,
+      projectId: this.projectId,
+      presetId: this.presetId,
+      comparisonOptions: this.comparisonOptions,
       fileA: { name: this.fileAName, content: this.fileAContent },
       fileB: { name: this.fileBName, content: this.fileBContent },
       stats: this.toStatsJSON(),
@@ -48,6 +51,8 @@ class Diff extends Model {
       title: this.title,
       author: this.author,
       ownerId: this.ownerId,
+      projectId: this.projectId,
+      presetId: this.presetId,
       fileA: { name: this.fileAName },
       fileB: { name: this.fileBName },
       stats: this.toStatsJSON(),
@@ -118,6 +123,19 @@ function initDiff(sequelize) {
     // значение уходит в БД параметром, инъекция через содержимое файла невозможна.
     stats: { type: DataTypes.JSONB, allowNull: false },
     changes: { type: DataTypes.JSONB, allowNull: false },
+    projectId: { type: DataTypes.UUID, allowNull: true },
+    presetId: { type: DataTypes.UUID, allowNull: true },
+    comparisonOptions: {
+      type: DataTypes.JSONB,
+      allowNull: false,
+      defaultValue: {
+        ignoreTrailingWhitespace: true,
+        ignoreCase: false,
+        ignoreWhitespace: false,
+        ignoreEmptyLines: false,
+        contextLines: 3,
+      },
+    },
     ownerId: {
       type: DataTypes.UUID,
       allowNull: true, // null — у демо-записей, созданных сидером
@@ -129,6 +147,8 @@ function initDiff(sequelize) {
     timestamps: true,
     indexes: [
       { fields: ['ownerId'] },
+      { fields: ['projectId'] },
+      { fields: ['presetId'] },
       { fields: ['author'] },
       { unique: true, fields: ['slug'] },
     ],

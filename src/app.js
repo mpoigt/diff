@@ -44,6 +44,8 @@ const authRoutes = require('./routes/auth.routes');
 const usersRoutes = require('./routes/users.routes');
 const adminRoutes = require('./routes/admin.routes');
 const diffsRoutes = require('./routes/diffs.routes');
+const projectsRoutes = require('./routes/projects.routes');
+const comparisonPresetsRoutes = require('./routes/comparisonPresets.routes');
 
 const app = express();
 
@@ -152,6 +154,22 @@ app.get('/api', (req, res) => {
         'POST   /api/users/:id/unlock   (admin)',
         'DELETE /api/users/:id          (admin)',
       ],
+      projects: [
+        'GET    /api/projects              (Bearer, owner)',
+        'POST   /api/projects              (Bearer, owner)',
+        'GET    /api/projects/:id          (Bearer, owner)',
+        'PATCH  /api/projects/:id          (Bearer, owner)',
+        'DELETE /api/projects/:id          (Bearer, owner)',
+        'GET    /api/projects/:id/diffs    (Bearer, owner)',
+      ],
+      comparisonPresets: [
+        'GET    /api/comparison-presets      (Bearer, owner)',
+        'POST   /api/comparison-presets      (Bearer, owner)',
+        'GET    /api/comparison-presets/:id  (Bearer, owner)',
+        'PUT    /api/comparison-presets/:id  (Bearer, owner)',
+        'PATCH  /api/comparison-presets/:id  (Bearer, owner)',
+        'DELETE /api/comparison-presets/:id  (Bearer, owner)',
+      ],
       admin: [
         'GET    /api/admin/audit-log    (admin)',
         'GET    /api/admin/security     (admin)',
@@ -166,6 +184,8 @@ app.get('/api', (req, res) => {
 app.use('/auth', authRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/diffs', diffsRoutes);
+app.use('/api/projects', projectsRoutes);
+app.use('/api/comparison-presets', comparisonPresetsRoutes);
 app.use('/api/users', usersRoutes);
 app.use('/api/admin', adminRoutes);
 

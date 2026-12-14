@@ -49,6 +49,17 @@ npm start       # обычный запуск
 Сервер: <http://localhost:3000> · демо-страница с визуализацией diff: <http://localhost:3000/>
 · описание API: <http://localhost:3000/api>
 
+Для существующей базы данных перед запуском новой версии один раз примените
+миграцию `scripts/migrations/2026-12-11-projects-and-comparison-presets.sql`
+к базе, указанной в `DATABASE_URL`. Например, из корня проекта через `psql`:
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/migrations/2026-12-11-projects-and-comparison-presets.sql
+```
+
+Миграция создаёт таблицы проектов и пресетов сравнения, добавляет связи к
+сравнениям. Она идемпотентна и может безопасно выполняться повторно.
+
 При первом запуске автоматически создаются:
 
 - администратор с учётными данными из `ADMIN_EMAIL` / `ADMIN_PASSWORD`;
@@ -109,12 +120,16 @@ src/
     index.js                        регистрация моделей, связи, сидер
     user.model.js                   User: email, passwordHash, role, lockUntil, ...
     diff.model.js                   Diff — основная сущность проекта
+    project.model.js                Project — группировка сравнений по проекту
+    comparisonPreset.model.js        ComparisonPreset — сохранённые параметры diff
     session.model.js                активные refresh-токены (меры №5, №20)
     auditLog.model.js               журнал действий администратора (мера №7)
   validation/
     common.js                       общие блоки Joi: uuid, email, password
     auth.schemas.js                 схемы /auth/*
     diff.schemas.js                 схемы /api/diffs/* + схема query-параметров
+    project.schemas.js              схемы /api/projects/*
+    comparisonPreset.schemas.js     схемы /api/comparison-presets/*
     user.schemas.js                 схемы администрирования
   middleware/
     ApiError.js                     ошибка с HTTP-статусом
@@ -134,6 +149,8 @@ src/
     auth.controller.js              register / login / me / refresh / reset
     users.controller.js             администрирование пользователей
     diffs.controller.js             CRUD сравнений
+    projects.controller.js          CRUD проектов и их сравнений
+    comparisonPresets.controller.js CRUD наборов параметров сравнения
   routes/
     auth.routes.js                  /auth/* и /api/auth/*
     diffs.routes.js                 /api/diffs/*
