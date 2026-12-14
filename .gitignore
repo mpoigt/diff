@@ -2,3 +2,20 @@ node_modules/
 npm-debug.log*
 .env
 .DS_Store
+
+logs/
+*.log
+client/dist/
+client/.env.local
+client/.env.*.local
+
+*.docx
+*.pdf 
+~$*
+~WRL*.tmp
+_$*
+# документы по учёбе
+/*.docx
+/*.pdf
+/docs/*.docx
+/docs/*.pdf
